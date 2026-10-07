@@ -36,31 +36,31 @@ fn missing_config_exits_nonzero() {
 }
 
 #[test]
-fn exp_prints_the_composed_command() {
+fn expr_prints_and_runs_the_composed_command() {
     let path = write_config(
-        "exp",
-        "paths = ['D:\\02_proj\\mismiler\\command-and-path']\n\n[commands]\nee = 'explorer <path>'\n",
+        "expr-run",
+        "paths = ['hello']\n\n[commands]\nhi = 'echo <path>'\n",
     );
 
     let output = Command::new(BIN)
-        .args(["--config", path.to_str().unwrap(), "--exp", "ee mis path"])
+        .args(["--config", path.to_str().unwrap(), "--expr", "hi hello"])
         .output()
         .unwrap();
 
     fs::remove_file(&path).unwrap();
     assert!(output.status.success());
-    assert_eq!(
-        String::from_utf8(output.stdout).unwrap().trim(),
-        r#"explorer "D:\02_proj\mismiler\command-and-path""#
-    );
+
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains(r#"echo "hello""#), "stdout: {stdout}");
+    assert!(stdout.lines().any(|line| line == "hello"), "stdout: {stdout}");
 }
 
 #[test]
-fn exp_with_no_match_exits_nonzero() {
-    let path = write_config("exp-nomatch", "paths = ['D:\\a']\n\n[commands]\nee = 'explorer <path>'\n");
+fn expr_with_no_match_exits_nonzero_without_running() {
+    let path = write_config("expr-nomatch", "paths = ['D:\\a']\n\n[commands]\nee = 'explorer <path>'\n");
 
     let status = Command::new(BIN)
-        .args(["--config", path.to_str().unwrap(), "--exp", "ee zzz"])
+        .args(["--config", path.to_str().unwrap(), "--expr", "ee zzz"])
         .status()
         .unwrap();
 
