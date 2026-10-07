@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-/// 配置文件解析出来的东西。模板原样存，不解释 `<path>`（那是 `02` 的事）。
+/// The parsed config file. Templates are kept verbatim; `<path>` is not
+/// interpreted here (that belongs to the core logic).
 #[derive(Debug, Deserialize)]
 pub struct Config {
     pub commands: HashMap<String, String>,
@@ -13,33 +14,33 @@ pub struct Config {
 }
 
 #[derive(Debug)]
-pub enum ConfigError {
-    /// 配置文件不在
+pub enum Error {
+    /// The config file does not exist.
     Missing(PathBuf),
-    /// 打不开 / 读不出
+    /// The file could not be opened or read.
     Read { path: PathBuf, source: io::Error },
-    /// TOML 语法或形状不对
+    /// The TOML is malformed or has the wrong shape.
     Parse { path: PathBuf, source: toml::de::Error },
 }
 
-impl std::fmt::Display for ConfigError {
+impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ConfigError::Missing(path) => write!(f, "config file not found: {}", path.display()),
-            ConfigError::Read { path, source } => {
+            Error::Missing(path) => write!(f, "config file not found: {}", path.display()),
+            Error::Read { path, source } => {
                 write!(f, "cannot read config file {}: {source}", path.display())
             }
-            ConfigError::Parse { path, source } => {
+            Error::Parse { path, source } => {
                 write!(f, "cannot parse config file {}: {source}", path.display())
             }
         }
     }
 }
 
-impl std::error::Error for ConfigError {}
+impl std::error::Error for Error {}
 
-/// `explicit` 来自 `--config`；为 None 时用默认位置。
-pub fn load(explicit: Option<&Path>) -> Result<Config, ConfigError> {
+/// `explicit` comes from `--config`; `None` falls back to the default location.
+pub fn load(explicit: Option<&Path>) -> Result<Config, Error> {
     let path = match explicit {
         Some(path) => path.to_path_buf(),
         None => default_path(),
@@ -48,19 +49,20 @@ pub fn load(explicit: Option<&Path>) -> Result<Config, ConfigError> {
     let text = match fs::read_to_string(&path) {
         Ok(text) => text,
         Err(source) if source.kind() == io::ErrorKind::NotFound => {
-            return Err(ConfigError::Missing(path));
+            return Err(Error::Missing(path));
         }
-        Err(source) => return Err(ConfigError::Read { path, source }),
+        Err(source) => return Err(Error::Read { path, source }),
     };
 
-    toml::from_str(&text).map_err(|source| ConfigError::Parse { path, source })
+    toml::from_str(&text).map_err(|source| Error::Parse { path, source })
 }
 
-/// 默认位置：可执行文件同目录的 `config.toml`。
+/// Default location: `config.toml` next to the executable.
 ///
-/// 平台差异（将来改成 unix 的位置）收在这一个函数里。
+/// Platform differences (a unix location, say) belong in this one function.
 fn default_path() -> PathBuf {
-    // current_exe 只在"OS 说不清自己进程的位置"时失败，没有合理的退路，直接停。
+    // `current_exe` only fails when the OS cannot describe its own process;
+    // there is no sensible fallback, so we stop.
     let exe = std::env::current_exe().expect("cannot locate our own executable");
     let dir = exe
         .parent()
@@ -102,7 +104,7 @@ mod tests {
         let _ = fs::remove_file(&path);
 
         match load(Some(&path)) {
-            Err(ConfigError::Missing(reported)) => assert_eq!(reported, path),
+            Err(Error::Missing(reported)) => assert_eq!(reported, path),
             other => panic!("expected Missing, got {other:?}"),
         }
     }
@@ -112,7 +114,7 @@ mod tests {
         let path = write_temp_config("bad", "paths = [\n");
 
         match load(Some(&path)) {
-            Err(ConfigError::Parse { .. }) => {}
+            Err(Error::Parse { .. }) => {}
             other => panic!("expected Parse, got {other:?}"),
         }
 
