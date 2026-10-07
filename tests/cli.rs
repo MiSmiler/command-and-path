@@ -1,7 +1,7 @@
 use std::fs;
 use std::process::Command;
 
-const BIN: &str = env!("CARGO_BIN_EXE_command-and-path");
+const BIN: &str = env!("CARGO_BIN_EXE_cap");
 
 fn write_config(test: &str, text: &str) -> std::path::PathBuf {
     let path = std::env::temp_dir().join(format!("cap-cli-{test}.toml"));
