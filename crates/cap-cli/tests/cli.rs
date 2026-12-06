@@ -57,7 +57,10 @@ fn expr_prints_and_runs_the_composed_command() {
 
 #[test]
 fn expr_with_no_match_exits_nonzero_without_running() {
-    let path = write_config("expr-nomatch", "paths = ['D:\\a']\n\n[commands]\nee = 'explorer <path>'\n");
+    let path = write_config(
+        "expr-nomatch",
+        "paths = ['D:\\a']\n\n[commands]\nee = 'explorer <path>'\n",
+    );
 
     let status = Command::new(BIN)
         .args(["--config", path.to_str().unwrap(), "--expr", "ee zzz"])

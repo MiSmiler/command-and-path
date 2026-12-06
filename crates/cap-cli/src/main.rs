@@ -1,9 +1,7 @@
-mod config;
-mod core;
-mod exec;
-
 use std::path::PathBuf;
 use std::process;
+
+use cap_core::{config, exec, resolve};
 
 fn main() {
     let cli = match parse_args() {
@@ -26,7 +24,7 @@ fn main() {
         return;
     };
 
-    let command = match core::resolve(&config, &expression) {
+    let command = match resolve::resolve(&config, &expression) {
         Ok(resolved) => match resolved.command {
             Some(command) => command,
             None => {
@@ -53,13 +51,11 @@ fn main() {
     process::exit(status.code().unwrap_or(1));
 }
 
-/// Command-line arguments.
 struct Cli {
     config: Option<PathBuf>,
     expression: Option<String>,
 }
 
-/// Hand-written parsing of `--config <path>` and `--expr <expression>`.
 fn parse_args() -> Result<Cli, String> {
     let mut cli = Cli {
         config: None,

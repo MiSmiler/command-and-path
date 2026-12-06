@@ -1,0 +1,11 @@
+[package]
+name = "cap-cli"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "cap"
+path = "src/main.rs"
+
+[dependencies]
+cap-core = { path = "../cap-core" }

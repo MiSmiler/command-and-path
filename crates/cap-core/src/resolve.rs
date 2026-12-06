@@ -5,8 +5,7 @@ const PLACEHOLDER: &str = "<path>";
 /// The outcome of resolving one expression.
 #[derive(Debug)]
 pub struct Resolved {
-    /// Matching paths, in config order (the candidate list for the TUI).
-    #[allow(dead_code)] // the TUI will use this as its candidate list
+    /// Matching paths, in config order.
     pub candidates: Vec<String>,
     /// The command built from the first candidate; `None` when a path is
     /// required but nothing matched.
@@ -15,13 +14,9 @@ pub struct Resolved {
 
 #[derive(Debug)]
 pub enum Error {
-    /// The input is empty.
     EmptyInput,
-    /// The first token is not a configured alias.
     UnknownAlias(String),
-    /// The template has two or more `<path>` placeholders.
     TooManyPlaceholders { alias: String },
-    /// The template has no `<path>`, but the input carries a query.
     PathNotAccepted { alias: String },
 }
 
@@ -31,7 +26,10 @@ impl std::fmt::Display for Error {
             Error::EmptyInput => write!(f, "empty input"),
             Error::UnknownAlias(alias) => write!(f, "unknown command alias: {alias}"),
             Error::TooManyPlaceholders { alias } => {
-                write!(f, "command `{alias}` has more than one {PLACEHOLDER} placeholder")
+                write!(
+                    f,
+                    "command `{alias}` has more than one {PLACEHOLDER} placeholder"
+                )
             }
             Error::PathNotAccepted { alias } => {
                 write!(f, "command `{alias}` does not take a path")
@@ -59,7 +57,8 @@ pub fn resolve(config: &Config, expression: &str) -> Result<Resolved, Error> {
             command: Some(template.clone()),
         }),
         1 => {
-            let matches = matching(&config.paths, query);
+            let paths = config.all_paths();
+            let matches = matching(&paths, query);
             let command = matches.first().map(|path| fill(template, path));
             Ok(Resolved {
                 candidates: matches.into_iter().map(str::to_string).collect(),
@@ -72,7 +71,6 @@ pub fn resolve(config: &Config, expression: &str) -> Result<Resolved, Error> {
     }
 }
 
-/// Split `expression` into (alias, query); an empty input is an error.
 fn split(expression: &str) -> Result<(&str, &str), Error> {
     let expression = expression.trim();
     let mut parts = expression.splitn(2, char::is_whitespace);
@@ -86,20 +84,16 @@ fn split(expression: &str) -> Result<(&str, &str), Error> {
     Ok((alias, query))
 }
 
-/// Return every path containing all query tokens (case-insensitive
-/// substrings), in config order.
-fn matching<'a>(paths: &'a [String], query: &str) -> Vec<&'a str> {
-    // An empty query makes `tokens` empty, so `all` is vacuously true and
-    // every path is a candidate.
+fn matching<'a>(paths: &[&'a str], query: &str) -> Vec<&'a str> {
     let tokens: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
 
     paths
         .iter()
+        .copied()
         .filter(|path| {
-            let path = path.to_lowercase();
-            tokens.iter().all(|token| path.contains(token.as_str()))
+            let lowered = path.to_lowercase();
+            tokens.iter().all(|token| lowered.contains(token.as_str()))
         })
-        .map(String::as_str)
         .collect()
 }
 
@@ -107,24 +101,24 @@ fn placeholder_count(template: &str) -> usize {
     template.matches(PLACEHOLDER).count()
 }
 
-/// Replace `<path>` in the template with the double-quoted path.
-fn fill(template: &str, path: &str) -> String {
+pub fn fill(template: &str, path: &str) -> String {
     template.replace(PLACEHOLDER, &format!("\"{path}\""))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashMap;
+    use std::collections::BTreeMap;
 
     fn config() -> Config {
         Config {
-            commands: HashMap::from([
+            commands: BTreeMap::from([
                 ("ee".to_string(), "explorer <path>".to_string()),
                 ("gst".to_string(), "git -C <path> status".to_string()),
                 ("np".to_string(), "notepad".to_string()),
                 ("bad".to_string(), "<path> and <path>".to_string()),
             ]),
+            items: Vec::new(),
             paths: vec![
                 r"D:\02_proj\mismiler\command-and-path".to_string(),
                 r"D:\02_proj\mismiler".to_string(),

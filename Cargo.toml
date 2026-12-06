@@ -1,12 +1,15 @@
-[package]
-name = "command-and-path"
+[workspace]
+resolver = "3"
+members = [
+    "crates/cap-core",
+    "crates/cap-cli",
+    "src-tauri",
+]
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
 
-[[bin]]
-name = "cap"
-path = "src/main.rs"
-
-[dependencies]
+[workspace.dependencies]
 serde = { version = "1.0.229", features = ["derive"] }
 toml = "1.1.6"

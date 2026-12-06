@@ -1,0 +1,19 @@
+[package]
+name = "command-and-path-gui"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+name = "command_and_path_gui_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+cap-core = { path = "../crates/cap-core" }
+serde.workspace = true
+serde_json = "1"
+tauri = { version = "2", features = [] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-window-state = "2"
