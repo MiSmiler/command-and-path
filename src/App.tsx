@@ -286,6 +286,7 @@ export default function App() {
                     }}
                     onDelete={() => void handleDelete(index)}
                     onRunCommand={(alias) => void handleRunCommand(index, alias)}
+                    onCopyError={showToast}
                   />
                 ))}
 
