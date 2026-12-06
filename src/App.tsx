@@ -26,6 +26,7 @@ import {
 } from "./api";
 import { PathItemRow } from "./components/PathItemRow";
 import type { ApiError, AppViewState } from "./types";
+import { useWebviewZoom } from "./useWebviewZoom";
 
 function formatErrorMessage(err: ApiError): string {
   switch (err.code) {
@@ -57,6 +58,7 @@ export default function App() {
 
   const [highlightedIndex, setHighlightedIndex] = useState<number | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const zoomBadge = useWebviewZoom();
 
   const addInputRef = useRef<HTMLInputElement>(null);
   const skipAddBlurRef = useRef(false);
@@ -319,6 +321,15 @@ export default function App() {
         </span>
         <span className="shrink-0">{items.length} 项</span>
       </footer>
+
+      {zoomBadge && (
+        <div
+          aria-live="polite"
+          className="pointer-events-none fixed right-3 bottom-9 z-40 rounded-md bg-zinc-900/85 px-2.5 py-1 font-mono text-xs font-medium text-white shadow-md backdrop-blur-xs dark:bg-zinc-100/90 dark:text-zinc-900"
+        >
+          {zoomBadge}
+        </div>
+      )}
 
       {toast && (
         <div
