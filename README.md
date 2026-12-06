@@ -24,10 +24,16 @@ cargo test --workspace
 
 ## Build & Packaging
 
-Build and package the Tauri desktop app (outputs installers and binaries under `target/release/bundle/`):
+Build and package the Tauri desktop app (outputs installers under `target/release/bundle/` and the executable at `target/release/command-and-path-gui.exe`):
 
 ```bash
 pnpm tauri build
+```
+
+Build only the release desktop executable without generating installers (outputs `target/release/command-and-path-gui.exe`):
+
+```bash
+pnpm tauri build --no-bundle
 ```
 
 Build only the frontend assets:
@@ -36,7 +42,7 @@ Build only the frontend assets:
 pnpm build
 ```
 
-Build the `cap` CLI binary in release mode:
+Build the `cap` CLI binary in release mode (outputs `target/release/cap.exe`):
 
 ```bash
 cargo build --release -p cap-cli
