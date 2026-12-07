@@ -78,7 +78,13 @@ impl Config {
         }
     }
 
-    /// Add a new path item at the end of the list using the default command.
+    /// Sort items by case-insensitive natural lexicographical order.
+    pub fn sort_items(&mut self) {
+        self.items
+            .sort_by(|a, b| natural_cmp_ignore_case(&a.path, &b.path));
+    }
+
+    /// Add a new path item using the default command and keep items sorted.
     pub fn add_item(&mut self, raw_path: &str) -> Result<usize, MutationError> {
         let normalized = normalize_path(raw_path).ok_or(MutationError::EmptyPath)?;
         if let Some(existing_index) = self.find_duplicate(&normalized, None) {
@@ -88,14 +94,22 @@ impl Config {
             });
         }
 
+        let target_key = dedup_key(&normalized);
         self.items.push(PathItem {
             path: normalized,
             commands: default_item_commands(),
         });
-        Ok(self.items.len() - 1)
+        self.sort_items();
+
+        let inserted_index = self
+            .items
+            .iter()
+            .position(|item| dedup_key(&item.path) == target_key)
+            .unwrap_or(self.items.len() - 1);
+        Ok(inserted_index)
     }
 
-    /// Update the path of an existing item while preserving its commands.
+    /// Update the path of an existing item while preserving its commands, then re-sort.
     pub fn update_item(&mut self, index: usize, raw_path: &str) -> Result<(), MutationError> {
         if index >= self.items.len() {
             return Err(MutationError::IndexOutOfBounds { index });
@@ -109,6 +123,7 @@ impl Config {
         }
 
         self.items[index].path = normalized;
+        self.sort_items();
         Ok(())
     }
 
@@ -118,22 +133,6 @@ impl Config {
             return Err(MutationError::IndexOutOfBounds { index });
         }
         self.items.remove(index);
-        Ok(())
-    }
-
-    /// Move an item from `from` to `to`, keeping relative order of other items.
-    pub fn reorder_item(&mut self, from: usize, to: usize) -> Result<(), MutationError> {
-        if from >= self.items.len() {
-            return Err(MutationError::IndexOutOfBounds { index: from });
-        }
-        if to >= self.items.len() {
-            return Err(MutationError::IndexOutOfBounds { index: to });
-        }
-        if from == to {
-            return Ok(());
-        }
-        let item = self.items.remove(from);
-        self.items.insert(to, item);
         Ok(())
     }
 
@@ -227,7 +226,9 @@ fn home_dir() -> Option<PathBuf> {
 /// Load config strictly; returns `Error::Missing` if the file does not exist.
 pub fn load(explicit: Option<&Path>) -> Result<Config, Error> {
     let path = resolve_config_path(explicit)?;
-    read_from_path(&path)
+    let mut config = read_from_path(&path)?;
+    config.sort_items();
+    Ok(config)
 }
 
 /// Load config or create the default config file on first launch.
@@ -236,6 +237,7 @@ pub fn load_or_init(explicit: Option<&Path>) -> Result<(PathBuf, Config), Error>
     match read_from_path(&path) {
         Ok(mut config) => {
             config.migrate_legacy_paths();
+            config.sort_items();
             Ok((path, config))
         }
         Err(Error::Missing(_)) => {
@@ -292,10 +294,16 @@ fn read_from_path(path: &Path) -> Result<Config, Error> {
 
 /// Clean pasted input and unify separators to `/`.
 ///
+/// Why `/` instead of Windows `\`: forward slashes are universal across platforms,
+/// avoid backslash escaping noise in TOML configs and CLI arguments, and remain
+/// accepted by virtually all Windows APIs and tools. Only `explorer.exe` requires
+/// `\`, which `exec::launch_explorer` converts at launch time.
+///
 /// Strips surrounding whitespace and matching double quotes (Windows Explorer
 /// "Copy as path" wraps paths in quotes), converts `\` to `/`, collapses
-/// redundant slashes (preserving leading UNC `//`), and trims trailing `/`
-/// except on root paths (`/` or `C:/`).
+/// redundant slashes (preserving leading UNC `//`), uppercases Windows drive
+/// letters (`e:/...` -> `E:/...`), and trims trailing `/` except on root paths
+/// (`/` or `C:/`).
 pub fn normalize_path(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
     let unquoted = trimmed
@@ -309,7 +317,7 @@ pub fn normalize_path(raw: &str) -> Option<String> {
     }
 
     let slashes = unquoted.replace('\\', "/");
-    let collapsed = collapse_slashes(&slashes);
+    let collapsed = uppercase_drive_letter(&collapse_slashes(&slashes));
 
     if is_bare_drive(&collapsed) {
         return Some(format!("{collapsed}/"));
@@ -326,6 +334,22 @@ pub fn normalize_path(raw: &str) -> Option<String> {
         return Some(format!("{cleaned}/"));
     }
     Some(cleaned.to_string())
+}
+
+fn uppercase_drive_letter(path: &str) -> String {
+    let bytes = path.as_bytes();
+    let has_drive_prefix = bytes.len() >= 2
+        && bytes[0].is_ascii_lowercase()
+        && bytes[1] == b':'
+        && (bytes.len() == 2 || bytes[2] == b'/');
+    if !has_drive_prefix {
+        return path.to_string();
+    }
+
+    let mut result = String::with_capacity(path.len());
+    result.push((bytes[0] as char).to_ascii_uppercase());
+    result.push_str(&path[1..]);
+    result
 }
 
 fn collapse_slashes(input: &str) -> String {
@@ -375,6 +399,64 @@ fn dedup_key(normalized: &str) -> String {
     {
         normalized.to_string()
     }
+}
+
+/// Compare two strings using case-insensitive natural order (`a2` < `a10`),
+/// falling back to exact lexicographical order for deterministic tie-breaking.
+pub fn natural_cmp_ignore_case(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+
+    let mut a_rest = a;
+    let mut b_rest = b;
+
+    while !a_rest.is_empty() && !b_rest.is_empty() {
+        let a_is_digit = a_rest.as_bytes()[0].is_ascii_digit();
+        let b_is_digit = b_rest.as_bytes()[0].is_ascii_digit();
+
+        if a_is_digit && b_is_digit {
+            let (a_num, a_tail) = split_leading_digits(a_rest);
+            let (b_num, b_tail) = split_leading_digits(b_rest);
+            let ord = compare_numeric_runs(a_num, b_num);
+            if ord != Ordering::Equal {
+                return ord;
+            }
+            a_rest = a_tail;
+            b_rest = b_tail;
+            continue;
+        }
+
+        let mut a_chars = a_rest.chars();
+        let mut b_chars = b_rest.chars();
+        let a_ch = a_chars.next().unwrap();
+        let b_ch = b_chars.next().unwrap();
+
+        let ord = a_ch.to_lowercase().cmp(b_ch.to_lowercase());
+        if ord != Ordering::Equal {
+            return ord;
+        }
+        a_rest = a_chars.as_str();
+        b_rest = b_chars.as_str();
+    }
+
+    a_rest.len().cmp(&b_rest.len()).then_with(|| a.cmp(b))
+}
+
+fn split_leading_digits(s: &str) -> (&str, &str) {
+    let end = s
+        .find(|ch: char| !ch.is_ascii_digit())
+        .unwrap_or(s.len());
+    s.split_at(end)
+}
+
+fn compare_numeric_runs(a: &str, b: &str) -> std::cmp::Ordering {
+    let a_trimmed = a.trim_start_matches('0');
+    let b_trimmed = b.trim_start_matches('0');
+
+    a_trimmed
+        .len()
+        .cmp(&b_trimmed.len())
+        .then_with(|| a_trimmed.cmp(b_trimmed))
+        .then_with(|| a.len().cmp(&b.len()))
 }
 
 #[cfg(test)]
@@ -427,8 +509,9 @@ mod tests {
             normalize_path(r#"  "D:\02_proj\mismiler\command-and-path\"  "#).as_deref(),
             Some("D:/02_proj/mismiler/command-and-path")
         );
-        assert_eq!(normalize_path(r"D:\").as_deref(), Some("D:/"));
-        assert_eq!(normalize_path("D:").as_deref(), Some("D:/"));
+        assert_eq!(normalize_path(r"d:\").as_deref(), Some("D:/"));
+        assert_eq!(normalize_path("d:").as_deref(), Some("D:/"));
+        assert_eq!(normalize_path(r"e:\02_proj\ai-fun").as_deref(), Some("E:/02_proj/ai-fun"));
         assert_eq!(normalize_path(r"\\server\share\dir\").as_deref(), Some("//server/share/dir"));
         assert_eq!(normalize_path("   \"\"  "), None);
     }
@@ -456,27 +539,33 @@ mod tests {
                 case_dup,
                 Err(MutationError::DuplicatePath {
                     existing_index: 0,
-                    path: "d:/proj/app".to_string(),
+                    path: "D:/proj/app".to_string(),
                 })
             );
         }
     }
 
     #[test]
-    fn crud_and_reorder_preserve_expected_order() {
+    fn crud_keeps_case_insensitive_natural_order() {
         let mut config = Config::default_config();
-        config.add_item("D:/a").unwrap();
+        config.add_item("D:/item10").unwrap();
+        config.add_item("D:/Item2").unwrap();
         config.add_item("D:/b").unwrap();
-        config.add_item("D:/c").unwrap();
+        config.add_item("D:/a").unwrap();
 
-        config.reorder_item(2, 0).unwrap();
-        assert_eq!(config.all_paths(), vec!["D:/c", "D:/a", "D:/b"]);
+        assert_eq!(
+            config.all_paths(),
+            vec!["D:/a", "D:/b", "D:/Item2", "D:/item10"]
+        );
 
-        config.update_item(1, r"D:\alpha\").unwrap();
-        assert_eq!(config.all_paths(), vec!["D:/c", "D:/alpha", "D:/b"]);
+        config.update_item(3, r"D:\alpha\").unwrap();
+        assert_eq!(
+            config.all_paths(),
+            vec!["D:/a", "D:/alpha", "D:/b", "D:/Item2"]
+        );
 
-        config.remove_item(0).unwrap();
-        assert_eq!(config.all_paths(), vec!["D:/alpha", "D:/b"]);
+        config.remove_item(1).unwrap();
+        assert_eq!(config.all_paths(), vec!["D:/a", "D:/b", "D:/Item2"]);
     }
 
     #[test]

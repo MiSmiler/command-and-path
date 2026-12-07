@@ -1,32 +1,25 @@
-import { useEffect, useRef, useState } from "react";
-import {
-  DndContext,
-  KeyboardSensor,
-  PointerSensor,
-  closestCenter,
-  useSensor,
-  useSensors,
-  type DragEndEvent,
-} from "@dnd-kit/core";
-import {
-  SortableContext,
-  arrayMove,
-  sortableKeyboardCoordinates,
-  verticalListSortingStrategy,
-} from "@dnd-kit/sortable";
-import { FolderPlus, Plus } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Copy, FolderOpen, FolderPlus, Pencil, Plus, Trash2 } from "lucide-react";
 import {
   addItem,
   getState,
+  openPath,
   parseApiError,
   removeItem,
-  reorderItem,
   runCommand,
   updateItem,
 } from "./api";
-import { PathItemRow } from "./components/PathItemRow";
+import { ContextMenu, type ContextMenuItem } from "./components/ContextMenu";
+import { PathTreeRow } from "./components/PathTreeRow";
+import { buildPathTree, flattenPathTree, type PathTreeNode } from "./pathTree";
 import type { ApiError, AppViewState } from "./types";
 import { useWebviewZoom } from "./useWebviewZoom";
+
+interface ContextMenuState {
+  x: number;
+  y: number;
+  node: PathTreeNode;
+}
 
 function formatErrorMessage(err: ApiError): string {
   switch (err.code) {
@@ -57,6 +50,7 @@ export default function App() {
   const [editError, setEditError] = useState<string | null>(null);
 
   const [highlightedIndex, setHighlightedIndex] = useState<number | null>(null);
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const zoomBadge = useWebviewZoom();
 
@@ -64,11 +58,6 @@ export default function App() {
   const skipAddBlurRef = useRef(false);
   const highlightTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
-
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
-  );
 
   useEffect(() => {
     void getState()
@@ -95,6 +84,9 @@ export default function App() {
     }
   }, [isAdding]);
 
+  const items = view?.items ?? [];
+  const flatRows = useMemo(() => flattenPathTree(buildPathTree(items)), [items]);
+
   function showToast(message: string) {
     setToast(message);
     if (toastTimerRef.current !== null) {
@@ -112,6 +104,7 @@ export default function App() {
   }
 
   function handleStartAdd() {
+    setContextMenu(null);
     setEditingIndex(null);
     setEditError(null);
     setAddError(null);
@@ -196,28 +189,86 @@ export default function App() {
     }
   }
 
-  async function handleDragEnd(event: DragEndEvent) {
-    if (!view) return;
-    const { active, over } = event;
-    if (!over || active.id === over.id) return;
-
-    const oldIndex = view.items.findIndex((item) => item.path === active.id);
-    const newIndex = view.items.findIndex((item) => item.path === over.id);
-    if (oldIndex < 0 || newIndex < 0) return;
-
-    const previous = view;
-    setView({
-      ...view,
-      items: arrayMove(view.items, oldIndex, newIndex),
-    });
-
+  async function handleOpenVirtualPath(path: string) {
     try {
-      const next = await reorderItem(oldIndex, newIndex);
-      setView(next);
+      await openPath(path);
     } catch (err) {
-      setView(previous);
       showToast(formatErrorMessage(parseApiError(err)));
     }
+  }
+
+  async function handleAddVirtualPath(path: string) {
+    try {
+      const next = await addItem(path);
+      setView(next);
+      showToast("已添加到常用路径");
+    } catch (err) {
+      const apiErr = parseApiError(err);
+      showToast(formatErrorMessage(apiErr));
+      if (apiErr.code === "duplicate_path" && apiErr.existingIndex !== undefined) {
+        flashHighlight(apiErr.existingIndex);
+      }
+    }
+  }
+
+  async function handleCopyPath(path: string) {
+    try {
+      await navigator.clipboard.writeText(path);
+      showToast("已复制路径");
+    } catch {
+      showToast("复制路径失败");
+    }
+  }
+
+  function handleOpenContextMenu(e: React.MouseEvent, node: PathTreeNode) {
+    e.preventDefault();
+    setContextMenu({ x: e.clientX, y: e.clientY, node });
+  }
+
+  function buildContextMenuItems(node: PathTreeNode): ContextMenuItem[] {
+    if (node.item !== null && node.itemIndex !== null) {
+      const targetIndex = node.itemIndex;
+      return [
+        {
+          label: "编辑路径",
+          icon: <Pencil className="h-3.5 w-3.5" />,
+          onSelect: () => {
+            cancelAdd();
+            setEditError(null);
+            setEditingIndex(targetIndex);
+          },
+        },
+        {
+          label: "复制路径",
+          icon: <Copy className="h-3.5 w-3.5" />,
+          onSelect: () => void handleCopyPath(node.fullPath),
+        },
+        {
+          label: "删除",
+          icon: <Trash2 className="h-3.5 w-3.5" />,
+          danger: true,
+          onSelect: () => void handleDelete(targetIndex),
+        },
+      ];
+    }
+
+    return [
+      {
+        label: "打开目录",
+        icon: <FolderOpen className="h-3.5 w-3.5" />,
+        onSelect: () => void handleOpenVirtualPath(node.fullPath),
+      },
+      {
+        label: "添加为已保存路径",
+        icon: <FolderPlus className="h-3.5 w-3.5" />,
+        onSelect: () => void handleAddVirtualPath(node.fullPath),
+      },
+      {
+        label: "复制路径",
+        icon: <Copy className="h-3.5 w-3.5" />,
+        onSelect: () => void handleCopyPath(node.fullPath),
+      },
+    ];
   }
 
   if (loadError) {
@@ -227,8 +278,6 @@ export default function App() {
       </div>
     );
   }
-
-  const items = view?.items ?? [];
 
   return (
     <div className="flex h-screen flex-col bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
@@ -244,7 +293,7 @@ export default function App() {
         </button>
       </header>
 
-      <main className="flex-1 overflow-y-auto px-3 py-3">
+      <main className="flex-1 overflow-y-auto px-2 py-2">
         {items.length === 0 && !isAdding ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 text-center text-zinc-500 dark:text-zinc-400">
             <FolderPlus className="h-9 w-9 opacity-50" />
@@ -256,63 +305,71 @@ export default function App() {
             </div>
           </div>
         ) : (
-          <DndContext
-            sensors={sensors}
-            collisionDetection={closestCenter}
-            onDragEnd={(event) => void handleDragEnd(event)}
-          >
-            <SortableContext
-              items={items.map((item) => item.path)}
-              strategy={verticalListSortingStrategy}
-            >
-              <ul className="space-y-2">
-                {items.map((item, index) => (
-                  <PathItemRow
-                    key={item.path}
-                    item={item}
-                    index={index}
-                    isEditing={editingIndex === index}
-                    isHighlighted={highlightedIndex === index}
-                    editError={editingIndex === index ? editError : null}
-                    onStartEdit={() => {
-                      cancelAdd();
-                      setEditError(null);
-                      setEditingIndex(index);
-                    }}
-                    onSaveEdit={(rawPath) => handleSaveEdit(index, rawPath)}
-                    onCancelEdit={() => {
-                      setEditingIndex(null);
-                      setEditError(null);
-                    }}
-                    onDelete={() => void handleDelete(index)}
-                    onRunCommand={(alias) => void handleRunCommand(index, alias)}
-                    onCopyError={showToast}
-                  />
-                ))}
+          <ul className="select-none">
+            {flatRows.map(({ node, depth }, rowIndex) => {
+              const isEditing = node.itemIndex !== null && editingIndex === node.itemIndex;
+              const isHighlighted = node.itemIndex !== null && highlightedIndex === node.itemIndex;
+              const isContextTarget = contextMenu?.node.key === node.key;
+              const needsRootGap = depth === 0 && rowIndex > 0;
 
-                {isAdding && (
-                  <li className="rounded-lg border border-blue-400 bg-white px-3 py-2.5 shadow-xs dark:border-blue-500 dark:bg-zinc-900">
-                    <input
-                      ref={addInputRef}
-                      type="text"
-                      value={newPath}
-                      onChange={(e) => {
-                        setNewPath(e.target.value);
-                        if (addError) setAddError(null);
-                      }}
-                      onKeyDown={handleAddKeyDown}
-                      onBlur={() => void commitAdd()}
-                      placeholder="粘贴文件夹路径后按 Enter 保存，Esc 取消"
-                      className="w-full rounded border border-blue-500 bg-white px-2 py-1 font-mono text-sm text-zinc-900 outline-none ring-2 ring-blue-500/20 dark:bg-zinc-950 dark:text-zinc-100"
-                    />
-                    {addError && (
-                      <p className="mt-1 text-xs text-red-600 dark:text-red-400">{addError}</p>
-                    )}
-                  </li>
+              return (
+                <PathTreeRow
+                  key={node.key}
+                  node={node}
+                  depth={depth}
+                  hasTopGap={needsRootGap}
+                  isEditing={isEditing}
+                  isHighlighted={isHighlighted}
+                  isContextTarget={isContextTarget}
+                  editError={isEditing ? editError : null}
+                  onStartEdit={() => {
+                    if (node.itemIndex === null) return;
+                    cancelAdd();
+                    setEditError(null);
+                    setEditingIndex(node.itemIndex);
+                  }}
+                  onSaveEdit={(rawPath) =>
+                    node.itemIndex !== null
+                      ? handleSaveEdit(node.itemIndex, rawPath)
+                      : Promise.resolve()
+                  }
+                  onCancelEdit={() => {
+                    setEditingIndex(null);
+                    setEditError(null);
+                  }}
+                  onRunCommand={(alias) => {
+                    if (node.itemIndex !== null) {
+                      void handleRunCommand(node.itemIndex, alias);
+                    }
+                  }}
+                  onOpenPath={() => void handleOpenVirtualPath(node.fullPath)}
+                  onCopyError={showToast}
+                  onOpenContextMenu={handleOpenContextMenu}
+                />
+              );
+            })}
+
+            {isAdding && (
+              <li className="mt-2 rounded-lg border border-blue-400 bg-white px-3 py-2.5 shadow-xs dark:border-blue-500 dark:bg-zinc-900">
+                <input
+                  ref={addInputRef}
+                  type="text"
+                  value={newPath}
+                  onChange={(e) => {
+                    setNewPath(e.target.value);
+                    if (addError) setAddError(null);
+                  }}
+                  onKeyDown={handleAddKeyDown}
+                  onBlur={() => void commitAdd()}
+                  placeholder="粘贴文件夹路径后按 Enter 保存，Esc 取消"
+                  className="w-full rounded border border-blue-500 bg-white px-2 py-1 font-mono text-sm text-zinc-900 outline-none ring-2 ring-blue-500/20 dark:bg-zinc-950 dark:text-zinc-100"
+                />
+                {addError && (
+                  <p className="mt-1 text-xs text-red-600 dark:text-red-400">{addError}</p>
                 )}
-              </ul>
-            </SortableContext>
-          </DndContext>
+              </li>
+            )}
+          </ul>
         )}
       </main>
 
@@ -322,6 +379,15 @@ export default function App() {
         </span>
         <span className="shrink-0">{items.length} 项</span>
       </footer>
+
+      {contextMenu && (
+        <ContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          items={buildContextMenuItems(contextMenu.node)}
+          onClose={() => setContextMenu(null)}
+        />
+      )}
 
       {zoomBadge && (
         <div

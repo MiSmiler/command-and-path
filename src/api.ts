@@ -27,8 +27,8 @@ export function removeItem(index: number): Promise<AppViewState> {
   return invoke<AppViewState>("remove_item", { index });
 }
 
-export function reorderItem(from: number, to: number): Promise<AppViewState> {
-  return invoke<AppViewState>("reorder_item", { from, to });
+export function openPath(path: string): Promise<void> {
+  return invoke<void>("open_path", { path });
 }
 
 export function runCommand(index: number, alias: string): Promise<void> {

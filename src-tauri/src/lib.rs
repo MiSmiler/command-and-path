@@ -142,16 +142,17 @@ fn remove_item(index: usize, state: State<'_, AppState>) -> Result<AppViewState,
 }
 
 #[tauri::command]
-fn reorder_item(
-    from: usize,
-    to: usize,
-    state: State<'_, AppState>,
-) -> Result<AppViewState, ApiError> {
-    let mut config = state.config.lock().expect("config lock poisoned");
-    config
-        .reorder_item(from, to)
-        .map_err(ApiError::from_mutation)?;
-    save_and_view(&state, &config)
+fn open_path(path: String, state: State<'_, AppState>) -> Result<(), ApiError> {
+    let template = {
+        let config = state.config.lock().expect("config lock poisoned");
+        config
+            .commands
+            .get(config::DEFAULT_COMMAND_ALIAS)
+            .cloned()
+            .unwrap_or_else(|| config::DEFAULT_COMMAND_TEMPLATE.to_string())
+    };
+
+    exec::launch_for_path(&template, &path).map_err(ApiError::from_launch)
 }
 
 #[tauri::command]
@@ -216,7 +217,7 @@ pub fn run() {
             add_item,
             update_item,
             remove_item,
-            reorder_item,
+            open_path,
             run_command,
         ])
         .run(tauri::generate_context!())
