@@ -7,8 +7,50 @@ use serde::{Deserialize, Serialize};
 
 pub const DEFAULT_COMMAND_ALIAS: &str = "ee";
 pub const DEFAULT_COMMAND_TEMPLATE: &str = "explorer.exe <path>";
+pub const DEFAULT_ZOOM: f64 = 1.0;
+pub const MIN_ZOOM: f64 = 0.5;
+pub const MAX_ZOOM: f64 = 2.0;
 const CONFIG_DIR_NAME: &str = ".command-and-path";
 const CONFIG_FILE_NAME: &str = "config.toml";
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UiConfig {
+    #[serde(default)]
+    pub theme: Theme,
+    #[serde(default = "default_zoom")]
+    pub zoom: f64,
+}
+
+fn default_zoom() -> f64 {
+    DEFAULT_ZOOM
+}
+
+impl Default for UiConfig {
+    fn default() -> Self {
+        Self {
+            theme: Theme::System,
+            zoom: DEFAULT_ZOOM,
+        }
+    }
+}
+
+/// Clamp a zoom scale factor to `[0.5, 2.0]` rounded to one decimal place.
+pub fn clamp_zoom(value: f64) -> f64 {
+    if !value.is_finite() {
+        return DEFAULT_ZOOM;
+    }
+    let rounded = (value * 10.0).round() / 10.0;
+    rounded.clamp(MIN_ZOOM, MAX_ZOOM)
+}
 
 /// One quick-access directory entry paired with its bound command aliases.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,6 +69,8 @@ fn default_item_commands() -> Vec<String> {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
     #[serde(default)]
+    pub ui: UiConfig,
+    #[serde(default)]
     pub commands: BTreeMap<String, String>,
     #[serde(default)]
     pub items: Vec<PathItem>,
@@ -44,6 +88,7 @@ impl Config {
             DEFAULT_COMMAND_TEMPLATE.to_string(),
         );
         Self {
+            ui: UiConfig::default(),
             commands,
             items: Vec::new(),
             paths: Vec::new(),
@@ -134,6 +179,16 @@ impl Config {
         }
         self.items.remove(index);
         Ok(())
+    }
+
+    /// Update GUI preferences (`theme` and/or `zoom`).
+    pub fn update_ui(&mut self, theme: Option<Theme>, zoom: Option<f64>) {
+        if let Some(next_theme) = theme {
+            self.ui.theme = next_theme;
+        }
+        if let Some(next_zoom) = zoom {
+            self.ui.zoom = clamp_zoom(next_zoom);
+        }
     }
 
     fn find_duplicate(&self, normalized: &str, ignore_index: Option<usize>) -> Option<usize> {
@@ -227,6 +282,7 @@ fn home_dir() -> Option<PathBuf> {
 pub fn load(explicit: Option<&Path>) -> Result<Config, Error> {
     let path = resolve_config_path(explicit)?;
     let mut config = read_from_path(&path)?;
+    config.ui.zoom = clamp_zoom(config.ui.zoom);
     config.sort_items();
     Ok(config)
 }
@@ -236,6 +292,7 @@ pub fn load_or_init(explicit: Option<&Path>) -> Result<(PathBuf, Config), Error>
     let path = resolve_config_path(explicit)?;
     match read_from_path(&path) {
         Ok(mut config) => {
+            config.ui.zoom = clamp_zoom(config.ui.zoom);
             config.migrate_legacy_paths();
             config.sort_items();
             Ok((path, config))
@@ -577,6 +634,24 @@ mod tests {
             Err(Error::Missing(reported)) => assert_eq!(reported, path),
             other => panic!("expected Missing, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn ui_config_defaults_and_clamps_zoom() {
+        let mut config = Config::default_config();
+        assert_eq!(config.ui.theme, Theme::System);
+        assert_eq!(config.ui.zoom, 1.0);
+
+        config.update_ui(Some(Theme::Dark), Some(2.7));
+        assert_eq!(config.ui.theme, Theme::Dark);
+        assert_eq!(config.ui.zoom, 2.0);
+
+        config.update_ui(None, Some(0.1));
+        assert_eq!(config.ui.theme, Theme::Dark);
+        assert_eq!(config.ui.zoom, 0.5);
+
+        assert_eq!(clamp_zoom(f64::NAN), 1.0);
+        assert_eq!(clamp_zoom(1.15), 1.2);
     }
 
     #[test]

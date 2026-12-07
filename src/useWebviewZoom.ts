@@ -1,36 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 
-const ZOOM_STORAGE_KEY = "cap.webviewZoom";
-const DEFAULT_ZOOM = 1.0;
-const MIN_ZOOM = 0.5;
-const MAX_ZOOM = 2.0;
-const ZOOM_STEP = 0.1;
+export const DEFAULT_ZOOM = 1.0;
+export const MIN_ZOOM = 0.5;
+export const MAX_ZOOM = 2.0;
+export const ZOOM_STEP = 0.1;
 const BADGE_DURATION_MS = 1200;
 
-function clampZoom(value: number): number {
+export function clampZoom(value: number): number {
   const rounded = Math.round(value * 10) / 10;
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, rounded));
-}
-
-function readSavedZoom(): number {
-  try {
-    const raw = window.localStorage.getItem(ZOOM_STORAGE_KEY);
-    if (raw === null) return DEFAULT_ZOOM;
-    const parsed = Number(raw);
-    if (!Number.isFinite(parsed)) return DEFAULT_ZOOM;
-    return clampZoom(parsed);
-  } catch {
-    return DEFAULT_ZOOM;
-  }
-}
-
-function saveZoom(scale: number): void {
-  try {
-    window.localStorage.setItem(ZOOM_STORAGE_KEY, String(scale));
-  } catch {
-    // Ignore storage quota or access errors.
-  }
 }
 
 function applyWebviewZoom(scale: number): void {
@@ -43,14 +22,23 @@ function applyWebviewZoom(scale: number): void {
   }
 }
 
-export function useWebviewZoom(): string | null {
-  const zoomRef = useRef<number>(readSavedZoom());
+export function useWebviewZoom(
+  zoom: number,
+  onZoomChange: (nextZoom: number) => void
+): string | null {
+  const zoomRef = useRef<number>(zoom);
+  const onZoomChangeRef = useRef(onZoomChange);
   const badgeTimerRef = useRef<number | null>(null);
   const [zoomBadge, setZoomBadge] = useState<string | null>(null);
 
-  useEffect(() => {
-    applyWebviewZoom(zoomRef.current);
+  zoomRef.current = zoom;
+  onZoomChangeRef.current = onZoomChange;
 
+  useEffect(() => {
+    applyWebviewZoom(clampZoom(zoom));
+  }, [zoom]);
+
+  useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
       const isCtrlOnly = event.ctrlKey && !event.altKey && !event.metaKey;
       if (!isCtrlOnly) return;
@@ -68,8 +56,8 @@ export function useWebviewZoom(): string | null {
 
       event.preventDefault();
       zoomRef.current = nextZoom;
-      saveZoom(nextZoom);
       applyWebviewZoom(nextZoom);
+      onZoomChangeRef.current(nextZoom);
 
       setZoomBadge(`${Math.round(nextZoom * 100)}%`);
       if (badgeTimerRef.current !== null) {

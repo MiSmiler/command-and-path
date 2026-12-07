@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { ApiError, AppViewState } from "./types";
+import type { ApiError, AppViewState, ThemeMode } from "./types";
 
 export function parseApiError(err: unknown): ApiError {
   if (typeof err === "object" && err !== null && "code" in err && "message" in err) {
@@ -25,6 +25,13 @@ export function updateItem(index: number, path: string): Promise<AppViewState> {
 
 export function removeItem(index: number): Promise<AppViewState> {
   return invoke<AppViewState>("remove_item", { index });
+}
+
+export function updateUiSettings(patch: {
+  theme?: ThemeMode;
+  zoom?: number;
+}): Promise<AppViewState> {
+  return invoke<AppViewState>("update_ui_settings", patch);
 }
 
 export function openPath(path: string): Promise<void> {

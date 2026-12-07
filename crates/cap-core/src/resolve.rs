@@ -112,6 +112,7 @@ mod tests {
 
     fn config() -> Config {
         Config {
+            ui: Default::default(),
             commands: BTreeMap::from([
                 ("ee".to_string(), "explorer <path>".to_string()),
                 ("gst".to_string(), "git -C <path> status".to_string()),

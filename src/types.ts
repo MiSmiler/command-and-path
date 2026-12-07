@@ -1,3 +1,10 @@
+export type ThemeMode = "system" | "light" | "dark";
+
+export interface UiSettings {
+  theme: ThemeMode;
+  zoom: number;
+}
+
 export interface PathItemView {
   path: string;
   commands: string[];
@@ -6,6 +13,7 @@ export interface PathItemView {
 
 export interface AppViewState {
   configPath: string;
+  ui: UiSettings;
   commands: Record<string, string>;
   items: PathItemView[];
 }

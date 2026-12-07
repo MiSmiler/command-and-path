@@ -1,5 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Copy, FolderOpen, FolderPlus, Pencil, Plus, Trash2 } from "lucide-react";
+import {
+  ArrowLeft,
+  Copy,
+  FolderOpen,
+  FolderPlus,
+  Pencil,
+  Plus,
+  Settings,
+  Trash2,
+} from "lucide-react";
 import {
   addItem,
   getState,
@@ -8,12 +17,15 @@ import {
   removeItem,
   runCommand,
   updateItem,
+  updateUiSettings,
 } from "./api";
 import { ContextMenu, type ContextMenuItem } from "./components/ContextMenu";
 import { PathTreeRow } from "./components/PathTreeRow";
+import { SettingsView } from "./components/SettingsView";
 import { buildPathTree, flattenPathTree, type PathTreeNode } from "./pathTree";
-import type { ApiError, AppViewState } from "./types";
-import { useWebviewZoom } from "./useWebviewZoom";
+import type { ApiError, AppViewState, ThemeMode } from "./types";
+import { useTheme } from "./useTheme";
+import { DEFAULT_ZOOM, useWebviewZoom } from "./useWebviewZoom";
 
 interface ContextMenuState {
   x: number;
@@ -52,8 +64,14 @@ export default function App() {
   const [highlightedIndex, setHighlightedIndex] = useState<number | null>(null);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+  const [showSettings, setShowSettings] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
-  const zoomBadge = useWebviewZoom();
+
+  const ui = view?.ui ?? { theme: "system" as ThemeMode, zoom: DEFAULT_ZOOM };
+  useTheme(ui.theme);
+  const zoomBadge = useWebviewZoom(ui.zoom, (nextZoom) => {
+    void handleUpdateUi({ zoom: nextZoom });
+  });
 
   const addInputRef = useRef<HTMLInputElement>(null);
   const skipAddBlurRef = useRef(false);
@@ -100,12 +118,29 @@ export default function App() {
     }
 
     function handleKeyDown(e: KeyboardEvent) {
-      if (isEditableTarget(e.target)) return;
-
-      if (e.key === "Escape" && !contextMenu && selectedKey !== null) {
-        setSelectedKey(null);
+      const isSettingsShortcut =
+        (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key === ",";
+      if (isSettingsShortcut) {
+        e.preventDefault();
+        setContextMenu(null);
+        setShowSettings((prev) => !prev);
         return;
       }
+
+      if (isEditableTarget(e.target)) return;
+
+      if (e.key === "Escape") {
+        if (showSettings) {
+          setShowSettings(false);
+          return;
+        }
+        if (!contextMenu && selectedKey !== null) {
+          setSelectedKey(null);
+        }
+        return;
+      }
+
+      if (showSettings) return;
 
       const isCopyShortcut =
         (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "c";
@@ -117,7 +152,7 @@ export default function App() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [contextMenu, selectedKey, selectedNode]);
+  }, [contextMenu, selectedKey, selectedNode, showSettings]);
 
   function showToast(message: string) {
     setToast(message);
@@ -243,6 +278,27 @@ export default function App() {
     }
   }
 
+  async function handleUpdateUi(patch: { theme?: ThemeMode; zoom?: number }) {
+    setView((prev) =>
+      prev
+        ? {
+            ...prev,
+            ui: {
+              theme: patch.theme ?? prev.ui.theme,
+              zoom: patch.zoom ?? prev.ui.zoom,
+            },
+          }
+        : prev
+    );
+
+    try {
+      const next = await updateUiSettings(patch);
+      setView(next);
+    } catch (err) {
+      showToast(formatErrorMessage(parseApiError(err)));
+    }
+  }
+
   async function handleCopyPath(path: string) {
     try {
       await navigator.clipboard.writeText(path);
@@ -316,22 +372,61 @@ export default function App() {
 
   return (
     <div className="flex h-screen flex-col bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
-      <header className="flex shrink-0 items-center justify-end border-b border-zinc-200 bg-white px-4 py-2 dark:border-zinc-800 dark:bg-zinc-900">
-        <button
-          type="button"
-          onClick={handleStartAdd}
-          className="inline-flex items-center gap-1 rounded-md bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-zinc-700 active:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          <span>添加路径</span>
-        </button>
-      </header>
+      {showSettings ? (
+        <header className="flex shrink-0 items-center gap-2 border-b border-zinc-200 bg-white px-4 py-2 dark:border-zinc-800 dark:bg-zinc-900">
+          <button
+            type="button"
+            onClick={() => setShowSettings(false)}
+            title="返回 (Esc)"
+            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>返回</span>
+          </button>
+          <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">设置</span>
+        </header>
+      ) : (
+        <header className="flex shrink-0 items-center justify-end gap-1.5 border-b border-zinc-200 bg-white px-4 py-2 dark:border-zinc-800 dark:bg-zinc-900">
+          <button
+            type="button"
+            onClick={() => {
+              setContextMenu(null);
+              cancelAdd();
+              setEditingIndex(null);
+              setEditError(null);
+              setShowSettings(true);
+            }}
+            title="设置 (Ctrl+,)"
+            aria-label="设置"
+            className="rounded-md p-1.5 text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+          >
+            <Settings className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={handleStartAdd}
+            className="inline-flex items-center gap-1 rounded-md bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-zinc-700 active:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>添加路径</span>
+          </button>
+        </header>
+      )}
 
       <main
         className="flex-1 overflow-y-auto px-2 py-2"
-        onClick={() => setSelectedKey(null)}
+        onClick={() => {
+          if (!showSettings) setSelectedKey(null);
+        }}
       >
-        {items.length === 0 && !isAdding ? (
+        {showSettings ? (
+          <SettingsView
+            theme={ui.theme}
+            zoom={ui.zoom}
+            onThemeChange={(theme) => void handleUpdateUi({ theme })}
+            onZoomChange={(zoom) => void handleUpdateUi({ zoom })}
+          />
+        ) : items.length === 0 && !isAdding ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 text-center text-zinc-500 dark:text-zinc-400">
             <FolderPlus className="h-9 w-9 opacity-50" />
             <div className="space-y-1">

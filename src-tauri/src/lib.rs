@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use cap_core::config::{self, Config, MutationError};
+use cap_core::config::{self, Config, MutationError, Theme, UiConfig};
 use cap_core::exec::{self, LaunchError};
 use serde::Serialize;
 use tauri::{Manager, State};
@@ -24,6 +24,7 @@ struct ItemView {
 #[serde(rename_all = "camelCase")]
 struct AppViewState {
     config_path: String,
+    ui: UiConfig,
     commands: BTreeMap<String, String>,
     items: Vec<ItemView>,
 }
@@ -96,6 +97,7 @@ fn build_view(config_path: &Path, config: &Config) -> AppViewState {
 
     AppViewState {
         config_path: config_path.to_string_lossy().replace('\\', "/"),
+        ui: config.ui.clone(),
         commands: config.commands.clone(),
         items,
     }
@@ -138,6 +140,30 @@ fn remove_item(index: usize, state: State<'_, AppState>) -> Result<AppViewState,
     config
         .remove_item(index)
         .map_err(ApiError::from_mutation)?;
+    save_and_view(&state, &config)
+}
+
+fn apply_window_theme(window: &tauri::WebviewWindow, theme: Theme) {
+    let target = match theme {
+        Theme::System => None,
+        Theme::Light => Some(tauri::Theme::Light),
+        Theme::Dark => Some(tauri::Theme::Dark),
+    };
+    let _ = window.set_theme(target);
+}
+
+#[tauri::command]
+fn update_ui_settings(
+    theme: Option<Theme>,
+    zoom: Option<f64>,
+    window: tauri::WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<AppViewState, ApiError> {
+    let mut config = state.config.lock().expect("config lock poisoned");
+    config.update_ui(theme, zoom);
+    if theme.is_some() {
+        apply_window_theme(&window, config.ui.theme);
+    }
     save_and_view(&state, &config)
 }
 
@@ -199,7 +225,15 @@ pub fn run() {
     let (config_path, config) =
         config::load_or_init(explicit_config.as_deref()).expect("failed to load or initialize config");
 
+    let initial_theme = config.ui.theme;
+
     tauri::Builder::default()
+        .setup(move |app| {
+            if let Some(window) = app.get_webview_window("main") {
+                apply_window_theme(&window, initial_theme);
+            }
+            Ok(())
+        })
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.unminimize();
@@ -217,6 +251,7 @@ pub fn run() {
             add_item,
             update_item,
             remove_item,
+            update_ui_settings,
             open_path,
             run_command,
         ])
