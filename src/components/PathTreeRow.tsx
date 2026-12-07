@@ -1,58 +1,48 @@
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, Check, Copy, Folder, FolderOpen } from "lucide-react";
+import { AlertTriangle, Folder, FolderOpen } from "lucide-react";
 import type { PathTreeNode } from "../pathTree";
 
 interface PathTreeRowProps {
   node: PathTreeNode;
   depth: number;
   hasTopGap?: boolean;
+  isSelected: boolean;
   isEditing: boolean;
   isHighlighted: boolean;
   isContextTarget: boolean;
   editError: string | null;
+  onSelect: () => void;
   onStartEdit: () => void;
   onSaveEdit: (rawPath: string) => Promise<void>;
   onCancelEdit: () => void;
   onRunCommand: (alias: string) => void;
   onOpenPath: () => void;
-  onCopyError: (message: string) => void;
   onOpenContextMenu: (e: React.MouseEvent, node: PathTreeNode) => void;
 }
-
-const COPY_FEEDBACK_MS = 1500;
 
 export function PathTreeRow({
   node,
   depth,
   hasTopGap = false,
+  isSelected,
   isEditing,
   isHighlighted,
   isContextTarget,
   editError,
+  onSelect,
   onStartEdit,
   onSaveEdit,
   onCancelEdit,
   onRunCommand,
   onOpenPath,
-  onCopyError,
   onOpenContextMenu,
 }: PathTreeRowProps) {
   const [draft, setDraft] = useState(node.fullPath);
-  const [copied, setCopied] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const skipBlurRef = useRef(false);
-  const copiedTimerRef = useRef<number | null>(null);
 
   const isSaved = node.item !== null;
   const isParent = node.children.length > 0;
-
-  useEffect(() => {
-    return () => {
-      if (copiedTimerRef.current !== null) {
-        window.clearTimeout(copiedTimerRef.current);
-      }
-    };
-  }, []);
 
   useEffect(() => {
     if (isEditing) {
@@ -89,28 +79,13 @@ export function PathTreeRow({
     }
   }
 
-  async function handleCopyPath() {
-    try {
-      await navigator.clipboard.writeText(node.fullPath);
-      setCopied(true);
-      if (copiedTimerRef.current !== null) {
-        window.clearTimeout(copiedTimerRef.current);
-      }
-      copiedTimerRef.current = window.setTimeout(() => {
-        setCopied(false);
-      }, COPY_FEEDBACK_MS);
-    } catch {
-      onCopyError("复制路径失败");
-    }
-  }
-
   const rowClasses = [
     "group flex items-stretch rounded-md pr-2 transition-colors",
     hasTopGap ? "mt-1.5" : "",
     isHighlighted
       ? "bg-amber-50 ring-2 ring-amber-400/70 dark:bg-amber-950/60"
-      : isContextTarget
-        ? "bg-zinc-200/70 dark:bg-zinc-800/90"
+      : isSelected || isContextTarget
+        ? "bg-blue-500/15 ring-1 ring-inset ring-blue-500/40 dark:bg-blue-500/20 dark:ring-blue-400/40"
         : "hover:bg-zinc-100 dark:hover:bg-zinc-800/70",
   ]
     .filter(Boolean)
@@ -127,6 +102,10 @@ export function PathTreeRow({
   return (
     <li
       className={rowClasses}
+      onClick={(e) => {
+        e.stopPropagation();
+        onSelect();
+      }}
       onContextMenu={(e) => onOpenContextMenu(e, node)}
       data-index={node.itemIndex ?? undefined}
     >
@@ -169,10 +148,10 @@ export function PathTreeRow({
               onDoubleClick={isSaved ? onStartEdit : undefined}
               title={
                 isSaved
-                  ? `${node.fullPath}\n双击编辑路径，右键更多操作`
-                  : `${node.fullPath}\n右键打开或添加为已保存路径`
+                  ? `${node.fullPath}\n双击编辑路径，Ctrl+C 复制路径，右键更多操作`
+                  : `${node.fullPath}\nCtrl+C 复制路径，右键打开或添加为已保存路径`
               }
-              className={isSaved ? "cursor-text select-text" : "select-none"}
+              className="select-none"
             >
               <p className={labelClasses}>{node.label}</p>
               {node.item && !node.item.exists && (
@@ -229,20 +208,6 @@ export function PathTreeRow({
               <FolderOpen className="h-3.5 w-3.5" />
             </button>
           )}
-
-          <button
-            type="button"
-            onClick={() => void handleCopyPath()}
-            title={copied ? "已复制路径" : "复制路径"}
-            aria-label="复制路径"
-            className={
-              copied
-                ? "rounded-md p-1.5 text-emerald-600 transition dark:text-emerald-400"
-                : "rounded-md p-1.5 text-zinc-400 transition hover:bg-zinc-200/70 hover:text-zinc-700 dark:text-zinc-500 dark:hover:bg-zinc-700/70 dark:hover:text-zinc-200"
-            }
-          >
-            {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-          </button>
         </div>
       )}
     </li>

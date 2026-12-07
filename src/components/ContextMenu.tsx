@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 export interface ContextMenuItem {
   label: string;
   icon: ReactNode;
+  shortcut?: string;
   danger?: boolean;
   onSelect: () => void;
 }
@@ -84,6 +85,11 @@ export function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
         >
           <span className="shrink-0 opacity-80">{item.icon}</span>
           <span>{item.label}</span>
+          {item.shortcut && (
+            <span className="ml-auto pl-4 font-mono text-[11px] text-zinc-400 dark:text-zinc-500">
+              {item.shortcut}
+            </span>
+          )}
         </button>
       ))}
     </div>

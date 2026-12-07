@@ -50,6 +50,7 @@ export default function App() {
   const [editError, setEditError] = useState<string | null>(null);
 
   const [highlightedIndex, setHighlightedIndex] = useState<number | null>(null);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const zoomBadge = useWebviewZoom();
@@ -86,6 +87,37 @@ export default function App() {
 
   const items = view?.items ?? [];
   const flatRows = useMemo(() => flattenPathTree(buildPathTree(items)), [items]);
+  const selectedNode = useMemo(
+    () => flatRows.find((row) => row.node.key === selectedKey)?.node ?? null,
+    [flatRows, selectedKey]
+  );
+
+  useEffect(() => {
+    function isEditableTarget(target: EventTarget | null): boolean {
+      if (!(target instanceof HTMLElement)) return false;
+      const tag = target.tagName;
+      return tag === "INPUT" || tag === "TEXTAREA" || target.isContentEditable;
+    }
+
+    function handleKeyDown(e: KeyboardEvent) {
+      if (isEditableTarget(e.target)) return;
+
+      if (e.key === "Escape" && !contextMenu && selectedKey !== null) {
+        setSelectedKey(null);
+        return;
+      }
+
+      const isCopyShortcut =
+        (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "c";
+      if (isCopyShortcut && selectedNode) {
+        e.preventDefault();
+        void handleCopyPath(selectedNode.fullPath);
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [contextMenu, selectedKey, selectedNode]);
 
   function showToast(message: string) {
     setToast(message);
@@ -222,6 +254,7 @@ export default function App() {
 
   function handleOpenContextMenu(e: React.MouseEvent, node: PathTreeNode) {
     e.preventDefault();
+    setSelectedKey(node.key);
     setContextMenu({ x: e.clientX, y: e.clientY, node });
   }
 
@@ -241,6 +274,7 @@ export default function App() {
         {
           label: "复制路径",
           icon: <Copy className="h-3.5 w-3.5" />,
+          shortcut: "Ctrl+C",
           onSelect: () => void handleCopyPath(node.fullPath),
         },
         {
@@ -266,6 +300,7 @@ export default function App() {
       {
         label: "复制路径",
         icon: <Copy className="h-3.5 w-3.5" />,
+        shortcut: "Ctrl+C",
         onSelect: () => void handleCopyPath(node.fullPath),
       },
     ];
@@ -292,7 +327,10 @@ export default function App() {
         </button>
       </header>
 
-      <main className="flex-1 overflow-y-auto px-2 py-2">
+      <main
+        className="flex-1 overflow-y-auto px-2 py-2"
+        onClick={() => setSelectedKey(null)}
+      >
         {items.length === 0 && !isAdding ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 text-center text-zinc-500 dark:text-zinc-400">
             <FolderPlus className="h-9 w-9 opacity-50" />
@@ -308,6 +346,7 @@ export default function App() {
             {flatRows.map(({ node, depth }, rowIndex) => {
               const isEditing = node.itemIndex !== null && editingIndex === node.itemIndex;
               const isHighlighted = node.itemIndex !== null && highlightedIndex === node.itemIndex;
+              const isSelected = selectedKey === node.key;
               const isContextTarget = contextMenu?.node.key === node.key;
               const needsRootGap = depth === 0 && rowIndex > 0;
 
@@ -317,10 +356,12 @@ export default function App() {
                   node={node}
                   depth={depth}
                   hasTopGap={needsRootGap}
+                  isSelected={isSelected}
                   isEditing={isEditing}
                   isHighlighted={isHighlighted}
                   isContextTarget={isContextTarget}
                   editError={isEditing ? editError : null}
+                  onSelect={() => setSelectedKey(node.key)}
                   onStartEdit={() => {
                     if (node.itemIndex === null) return;
                     cancelAdd();
@@ -342,14 +383,16 @@ export default function App() {
                     }
                   }}
                   onOpenPath={() => void handleOpenVirtualPath(node.fullPath)}
-                  onCopyError={showToast}
                   onOpenContextMenu={handleOpenContextMenu}
                 />
               );
             })}
 
             {isAdding && (
-              <li className="mt-2 rounded-lg border border-blue-400 bg-white px-3 py-2.5 shadow-xs dark:border-blue-500 dark:bg-zinc-900">
+              <li
+                onClick={(e) => e.stopPropagation()}
+                className="mt-2 rounded-lg border border-blue-400 bg-white px-3 py-2.5 shadow-xs dark:border-blue-500 dark:bg-zinc-900"
+              >
                 <input
                   ref={addInputRef}
                   type="text"
