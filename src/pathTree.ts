@@ -26,7 +26,10 @@ interface TrieNode {
   children: Map<string, TrieNode>;
 }
 
-const naturalCollator = new Intl.Collator(undefined, {
+// Pin "en" locale instead of `undefined`: system locales like `zh-CN` sort CJK
+// characters before Latin letters, whereas VS Code Explorer and `cap-core` sort
+// ASCII/Latin before CJK.
+const naturalCollator = new Intl.Collator("en", {
   numeric: true,
   sensitivity: "base",
 });
