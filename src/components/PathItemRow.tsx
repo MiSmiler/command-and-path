@@ -184,9 +184,9 @@ export function PathItemRow({
                   onClick={() => onRunCommand(alias)}
                   title="在资源管理器中打开"
                   aria-label="在资源管理器中打开"
-                  className="inline-flex items-center justify-center rounded-md bg-blue-600 p-1.5 text-white shadow-xs transition hover:bg-blue-700 active:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
+                  className="rounded-md p-1.5 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700 dark:text-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
                 >
-                  <FolderOpen className="h-3.5 w-3.5 shrink-0" />
+                  <FolderOpen className="h-3.5 w-3.5" />
                 </button>
               );
             }
