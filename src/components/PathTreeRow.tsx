@@ -83,16 +83,16 @@ export function PathTreeRow({
     "group flex items-stretch rounded-md pr-2 transition-colors",
     hasTopGap ? "mt-1.5" : "",
     isHighlighted
-      ? "bg-amber-50 ring-2 ring-amber-400/70 dark:bg-amber-950/60"
+      ? "bg-zinc-100 ring-2 ring-zinc-500 dark:bg-zinc-800"
       : isSelected || isContextTarget
-        ? "bg-blue-500/15 ring-1 ring-inset ring-blue-500/40 dark:bg-blue-500/20 dark:ring-blue-400/40"
+        ? "bg-zinc-200 ring-1 ring-inset ring-zinc-300 dark:bg-zinc-800 dark:ring-zinc-600"
         : "hover:bg-zinc-100 dark:hover:bg-zinc-800/70",
   ]
     .filter(Boolean)
     .join(" ");
 
   const iconClasses = isSaved
-    ? "mt-0.5 h-4 w-4 shrink-0 text-amber-500/90 dark:text-amber-400/85"
+    ? "mt-0.5 h-4 w-4 shrink-0 text-zinc-600 dark:text-zinc-300"
     : "mt-0.5 h-4 w-4 shrink-0 text-zinc-400 dark:text-zinc-500";
 
   const labelClasses = isSaved
@@ -137,7 +137,7 @@ export function PathTreeRow({
                 onKeyDown={handleKeyDown}
                 onBlur={() => void commitEdit()}
                 placeholder="粘贴文件夹路径，例如 D:/02_proj"
-                className="w-full rounded border border-blue-500 bg-white px-2 py-0.5 font-mono text-sm text-zinc-900 outline-none ring-2 ring-blue-500/20 dark:bg-zinc-950 dark:text-zinc-100"
+                className="w-full rounded border border-zinc-500 bg-white px-2 py-0.5 font-mono text-sm text-zinc-900 outline-none ring-2 ring-zinc-500/20 dark:bg-zinc-950 dark:text-zinc-100"
               />
               {editError && (
                 <p className="mt-1 text-xs text-red-600 dark:text-red-400">{editError}</p>
@@ -190,10 +190,9 @@ export function PathTreeRow({
                   type="button"
                   onClick={() => onRunCommand(alias)}
                   title={`执行 ${alias}`}
-                  className="inline-flex items-center gap-1.5 rounded-md bg-blue-600 px-2.5 py-1 text-xs font-medium text-white shadow-xs transition hover:bg-blue-700 active:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
+                  className="rounded-md px-2.5 py-1 font-mono text-xs text-zinc-600 transition-colors hover:bg-zinc-300/70 hover:text-black focus-visible:outline-zinc-500 active:bg-zinc-300 dark:text-zinc-300 dark:hover:bg-zinc-700 dark:hover:text-white dark:active:bg-zinc-600"
                 >
-                  <FolderOpen className="h-3.5 w-3.5 shrink-0" />
-                  <span>{alias}</span>
+                  {alias}
                 </button>
               );
             })
